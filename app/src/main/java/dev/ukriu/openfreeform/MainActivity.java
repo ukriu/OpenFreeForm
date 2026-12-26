@@ -18,6 +18,7 @@ import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -46,6 +47,7 @@ public final class MainActivity extends Activity {
     private final List<Entry> apps = new ArrayList<>();
     private ArrayAdapter<Entry> adapter;
     private EditText search;
+    private Spinner windowSize;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -66,6 +68,14 @@ public final class MainActivity extends Activity {
         instructions.setText(R.string.instructions);
         instructions.setPadding(0, pad / 2, 0, pad);
         root.addView(instructions);
+        windowSize = new Spinner(this);
+        windowSize.setContentDescription(getString(R.string.size));
+        ArrayAdapter<CharSequence> sizes = ArrayAdapter.createFromResource(this,
+                R.array.sizes, android.R.layout.simple_spinner_item);
+        sizes.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        windowSize.setAdapter(sizes);
+        windowSize.setSelection(getPreferences(MODE_PRIVATE).getInt("size", 1));
+        root.addView(windowSize);
         search = new EditText(this);
         search.setHint(R.string.hint);
         search.setSingleLine();
@@ -134,8 +144,10 @@ public final class MainActivity extends Activity {
     private void launch(Entry app) {
         Point size = new Point();
         getWindowManager().getDefaultDisplay().getSize(size);
-        int x = size.x / 8;
-        int y = size.y / 6;
+        int preset = windowSize.getSelectedItemPosition();
+        getPreferences(MODE_PRIVATE).edit().putInt("size", preset).apply();
+        int x = size.x / (preset == 0 ? 5 : preset == 2 ? 16 : 8);
+        int y = size.y / (preset == 0 ? 4 : preset == 2 ? 10 : 6);
         Rect bounds = new Rect(x, y, size.x - x, size.y - y);
         Bundle options = ActivityOptions.makeBasic().setLaunchBounds(bounds).toBundle();
         options.putInt(WINDOWING_MODE, FREEFORM);

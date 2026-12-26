@@ -14,9 +14,9 @@ Install `app/build/outputs/apk/debug/app-debug.apk`. The GitHub Actions workflow
 
 ## Use and verify
 
-1. Install the APK on a test device with an LSPosed build supporting modern API 101. Enable OpenFreeform and verify **System Framework** (scope identifier `system`) is selected.
+1. Install the APK on a test device with an LSPosed build supporting modern API 101. Enable OpenFreeform and select both **System Framework** (`system`) and **System UI** (`com.android.systemui`). Recheck these scopes after reinstalling.
 2. Reboot. Check for the hook installation message with `adb logcat -b all -d -s OpenFreeform:I`.
-3. Open OpenFreeform, search by label or package, then tap a resizable app that is not already running. Try moving and resizing the window. Launch a second app and check both remain usable.
+3. Open OpenFreeform, choose Compact, Medium or Large, search by label or package, then tap a resizable app that is not already running. Try moving and resizing the window. Switch to another fullscreen app and check that the floating window remains visible and interactive. Close it via its caption when finished.
 4. To inspect Android's task state, run `adb shell dumpsys activity activities` and look for the target task with `mode=freeform`. The log message alone only confirms hook installation.
 5. To undo the hook, disable the module and reboot. No global settings are written.
 
@@ -25,3 +25,9 @@ Install `app/build/outputs/apk/debug/app-debug.apk`. The GitHub Actions workflow
 The [API 101 system-server callback](https://github.com/libxposed/api/blob/101.0.1/api/src/main/java/io/github/libxposed/api/XposedModuleInterface.java) installs a hook on [ApplicationPackageManager](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/core/java/android/app/ApplicationPackageManager.java). It returns true for the version-zero freeform feature check throughout system_server, including [ActivityTaskManagerService.retrieveSettings](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/services/core/java/com/android/server/wm/ActivityTaskManagerService.java). Other processes may still see the original feature value.
 
 The picker requests centered bounds and freeform mode 5 using the internal [AOSP ActivityOptions bundle key](https://android.googlesource.com/platform/prebuilts/fullsdk/sources/+/refs/heads/androidx-tv-material-release/android-34/android/app/ActivityOptions.java). A ROM may change these internals, reuse an existing fullscreen task or ignore the request. Try dismissing the task from Recents first. The module leaves app resize restrictions intact and relies on the ROM for multi-window support, captions, dragging and resizing. It does not add a Recents menu item.
+
+## LineageOS 24 window controls
+
+Version 0.2.0 targets the API 37 framework and SystemUI method signatures observed on LineageOS 24. SystemUI's `CaptionVisibilityHelper.shouldCreateCaption` can reject freeform tasks on the built-in phone display. The module requests native captions for all freeform tasks on display 0, leaving fullscreen and external-display caption decisions alone. It does not turn on desktop mode globally.
+
+In system_server, the module asks the freeform root task returned by `ActivityStarter.handleStartResult` to stay on top for launches from OpenFreeform. This is task ordering, not an overlay permission. ROMs that lack either hook can still use the size presets. Check the OpenFreeform log tag for hook availability and task-layering messages.
