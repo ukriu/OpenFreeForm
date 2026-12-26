@@ -17,6 +17,7 @@ public final class FreeformModule extends XposedModule {
     @Override
     public void onSystemServerStarting(SystemServerStartingParam param) {
         ResizeHooks.installFramework(this, param.getClassLoader());
+        DisplayHooks.installFramework(this, param.getClassLoader());
         try {
             // The one-argument check in ATMS delegates to this overload with version zero.
             Class<?> pm = Class.forName("android.app.ApplicationPackageManager",
@@ -92,6 +93,7 @@ public final class FreeformModule extends XposedModule {
         }
         if (!"com.android.systemui".equals(param.getPackageName())) return;
         ResizeHooks.installShell(this, param.getClassLoader());
+        DisplayHooks.installCaption(this, param.getClassLoader());
         new WindowControls().install(this, param.getClassLoader());
         // The caption listener checks this on both pointer movement and release.
         // A rejected drop restores the original surface position without a resize.

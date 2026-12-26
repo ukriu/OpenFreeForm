@@ -57,3 +57,9 @@ The previews scale the existing task surface. They do not capture screenshots, s
 In Launcher3 Recents, open the menu above an individual resizable task and select **OpenFreeForm**. Third-party launchers and grouped cards are outside the scope of this integration.
 
 The icon uses [Google Material Symbols Outlined, select_window_2](https://fonts.google.com/icons?selected=Material+Symbols+Outlined:select_window_2), converted from the Google Fonts glyph into Android vector drawables. See [Apache 2.0 license](MATERIAL-SYMBOLS-LICENSE). The adaptive icon uses a thistle foreground on dark plum, with a monochrome layer for Android 13+ launchers that support themed icons.
+
+## Rotation and immersive apps
+
+On LineageOS 24, OpenFreeform fits freeform windows to the stable display bounds with a uniform scale factor. Android retains the requested bounds so rotating back restores the previous size and position unless you resize or move the task. The app can still adapt its internal layout to the available space.
+
+The caption uses a separate density based on display height, ranging from 60% to 80% of normal density. This scales the title, buttons and hit areas together. A fullscreen app can request immersive status and navigation bars while a freeform task is on top. System gestures and explicit system bar policies still apply.
