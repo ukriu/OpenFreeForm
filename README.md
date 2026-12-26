@@ -28,6 +28,10 @@ The picker requests centered bounds and freeform mode 5 using the internal [AOSP
 
 ## LineageOS 24 window controls
 
-Version 0.2.0 targets the API 37 framework and SystemUI method signatures observed on LineageOS 24. SystemUI's `CaptionVisibilityHelper.shouldCreateCaption` can reject freeform tasks on the built-in phone display. The module requests native captions for all freeform tasks on display 0, leaving fullscreen and external-display caption decisions alone. It does not turn on desktop mode globally.
+Version 0.2.1 targets the API 37 framework and SystemUI method signatures observed on LineageOS 24. SystemUI's `CaptionVisibilityHelper.shouldCreateCaption` can reject freeform tasks on the built-in phone display. The module requests native captions for all freeform tasks on display 0, leaving fullscreen and external-display caption decisions alone. It does not turn on desktop mode globally.
 
 In system_server, the module asks the freeform root task returned by `ActivityStarter.handleStartResult` to stay on top for launches from OpenFreeform. This is task ordering, not an overlay permission. ROMs that lack either hook can still use the size presets. Check the OpenFreeform log tag for hook availability and task-layering messages.
+
+On LineageOS 24, the caption listener also checks `ShellDesktopStateImpl.isEligibleWindowDropTarget` before committing a move. OpenFreeform allows window drops on display 0 even without an active desktop. External display decisions still come from SystemUI.
+
+For ADB updates signed with the same key, use `adb install --no-incremental -r path/to/app.apk`. With an incremental install, the APK may be unavailable to LSPosed during early system_server startup. After reboot, check for both the task layering and SystemUI hook messages.

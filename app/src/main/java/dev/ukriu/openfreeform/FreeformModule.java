@@ -85,6 +85,24 @@ public final class FreeformModule extends XposedModule {
     @Override
     public void onPackageReady(PackageReadyParam param) {
         if (!"com.android.systemui".equals(param.getPackageName())) return;
+        // The caption listener checks this on both pointer movement and release.
+        // A rejected drop restores the original surface position without a resize.
+        try {
+            Class<?> state = param.getClassLoader().loadClass(
+                    "com.android.wm.shell.desktopmode.ShellDesktopStateImpl");
+            Method eligible = state.getDeclaredMethod("isEligibleWindowDropTarget", int.class);
+            if (eligible.getReturnType() == boolean.class) {
+                hook(eligible).intercept(chain -> {
+                    if (Integer.valueOf(0).equals(chain.getArg(0))) return true;
+                    return chain.proceed();
+                });
+                Log.i(TAG, "Installed default display window drop hook");
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError
+                 | HookFailedError failure) {
+            Log.w(TAG, "Window drop hook unavailable", failure);
+        }
+
         try {
             ClassLoader loader = param.getClassLoader();
             Class<?> helper = loader.loadClass(
