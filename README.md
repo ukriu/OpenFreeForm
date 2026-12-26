@@ -35,3 +35,9 @@ In system_server, the module asks the freeform root task returned by `ActivitySt
 On LineageOS 24, the caption listener also checks `ShellDesktopStateImpl.isEligibleWindowDropTarget` before committing a move. OpenFreeform allows window drops on display 0 even without an active desktop. External display decisions still come from SystemUI.
 
 For ADB updates signed with the same key, use `adb install --no-incremental -r path/to/app.apk`. With an incremental install, the APK may be unavailable to LSPosed during early system_server startup. After reboot, check for both the task layering and SystemUI hook messages.
+
+## Window controls on LineageOS 24
+
+Drag the title bar to the top-left or top-right corner and release to minimize. The minus button picks the nearer edge, defaulting to the right for centered windows. Tap the exposed half of a live preview to return to the original size and position. The X button removes that task from Recents, so save any work first.
+
+The previews scale the existing task surface. They do not capture screenshots, suspend the app or change its layout. SystemUI places a tap target over the visible part. Previews stack along each edge while space permits. Configuration changes such as rotation restore the windows. These controls target default-display freeform tasks and depend on the ROM's WM Shell implementation.
