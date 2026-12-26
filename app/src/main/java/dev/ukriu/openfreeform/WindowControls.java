@@ -8,6 +8,9 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.PointF;
+import android.graphics.drawable.GradientDrawable;
+import android.view.WindowInsets;
 import android.os.Build;
 import android.util.Log;
 import android.util.SparseArray;
@@ -29,6 +32,44 @@ final class WindowControls {
     private static final String DECOR = "com.android.wm.shell.windowdecor.";
     private final SparseArray<Preview> previews = new SparseArray<>();
     private final WeakHashMap<Object, MotionEvent> starts = new WeakHashMap<>();
+
+    private View hint;
+    private int hintSide;
+
+    private static int corner(Context context, MotionEvent event) {
+        Rect area = screen(context);
+        int zone = Math.min(dp(context, 88), area.width() / 4);
+        if (event.getRawY() > zone + dp(context, 32)) return 0;
+        if (event.getRawX() <= zone) return -1;
+        return event.getRawX() >= area.right - zone ? 1 : 0;
+    }
+
+    private void hint(Context context, int side) {
+        if (side == hintSide) return;
+        if (hint != null) {
+            hint.getContext().getSystemService(WindowManager.class).removeViewImmediate(hint);
+            hint = null;
+            hintSide = 0;
+        }
+        if (side == 0) return;
+        View marker = new View(context);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setCornerRadius(dp(context, 6));
+        shape.setColor(0xcc49374e);
+        shape.setStroke(dp(context, 2), 0xffd8bfd8);
+        marker.setBackground(shape);
+        WindowManager.LayoutParams layout = new WindowManager.LayoutParams(dp(context, 44), dp(context, 20),
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT);
+        layout.gravity = Gravity.TOP | (side < 0 ? Gravity.LEFT : Gravity.RIGHT);
+        layout.x = dp(context, 10);
+        layout.y = dp(context, 8);
+        layout.setTitle("OpenFreeform minimize target");
+        context.getSystemService(WindowManager.class).addView(marker, layout);
+        hint = marker;
+        hintSide = side;
+    }
 
     void install(FreeformModule module, ClassLoader loader) {
         if (Build.VERSION.SDK_INT < 33) return;
@@ -68,6 +109,7 @@ final class WindowControls {
                 }
                 return chain.proceed();
             });
+            installIndicator(module, loader);
             Class<?> listener = loader.loadClass(DECOR + "DesktopModeTouchEventListener");
             module.hook(listener.getDeclaredMethod("handleMotionEvent", View.class, MotionEvent.class))
                     .intercept(chain -> {
@@ -75,6 +117,24 @@ final class WindowControls {
                         Object target = chain.getThisObject();
                         MotionEvent down = null;
                         int action = event.getActionMasked();
+                        if (action == MotionEvent.ACTION_MOVE && starts.containsKey(target)) {
+                            Object result = chain.proceed();
+                            try {
+                                Context ctx = ((View) chain.getArg(0)).getContext();
+                                int side = corner(ctx, event);
+                                if (side != 0 && Boolean.TRUE.equals(field(target, "mIsDragging"))) {
+                                    Object controls = field(target, "mWindowDecorationActions");
+                                    RunningTaskInfo task = (RunningTaskInfo) call(decoration(controls,
+                                            (int) field(target, "mTaskId")), "getTaskInfo");
+                                    if (!eligible(task)) side = 0;
+                                } else side = 0;
+                                hint(ctx, side);
+                            } catch (ReflectiveOperationException | RuntimeException e) {
+                                Log.w(TAG, "Corner marker unavailable", e);
+                            }
+                            return result;
+                        }
+                        if (action != MotionEvent.ACTION_MOVE && hint != null) hint(hint.getContext(), 0);
                         if (action == MotionEvent.ACTION_DOWN) {
                             recycle(starts.put(target, MotionEvent.obtain(event)));
                         } else if (action == MotionEvent.ACTION_CANCEL) {
@@ -90,11 +150,9 @@ final class WindowControls {
                             try {
                                 controls = field(target, "mWindowDecorationActions");
                                 Context context = (Context) field(controls, "mContext");
-                                Rect screen = screen(context);
-                                int zone = Math.min(dp(context, 88), screen.width() / 4);
-                                left = event.getRawX() <= zone;
-                                if ((!left && event.getRawX() < screen.right - zone)
-                                        || event.getRawY() > zone + dp(context, 32)
+                                int side = corner(context, event);
+                                left = side < 0;
+                                if (side == 0
                                         || !Boolean.TRUE.equals(field(target, "mIsDragging"))) {
                                     controls = null;
                                 }
@@ -151,6 +209,25 @@ final class WindowControls {
             Log.i(TAG, "Installed freeform window controls");
         } catch (ReflectiveOperationException | RuntimeException | LinkageError | HookFailedError e) {
             Log.w(TAG, "Some window controls unavailable", e);
+        }
+    }
+
+    private void installIndicator(FreeformModule module, ClassLoader loader) {
+        try {
+            String name = "com.android.wm.shell.desktopmode.DesktopModeVisualIndicator";
+            Class<?> indicator = loader.loadClass(name);
+            Field start = indicator.getDeclaredField("mDragStartState");
+            start.setAccessible(true);
+            Object none = loader.loadClass(name + "$IndicatorType").getField("NO_INDICATOR").get(null);
+            module.hook(indicator.getDeclaredMethod("calculateIndicatorType", int.class, PointF.class))
+                    .intercept(chain -> {
+                        Enum<?> source = (Enum<?>) start.get(chain.getThisObject());
+                        if (source != null && source.name().equals("FROM_FREEFORM")
+                                && Integer.valueOf(0).equals(chain.getArg(0))) return none;
+                        return chain.proceed();
+                    });
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError | HookFailedError e) {
+            Log.w(TAG, "Native indicator hook unavailable", e);
         }
     }
 
@@ -213,7 +290,7 @@ final class WindowControls {
         Object config = TaskInfo.class.getField("configuration").get(task);
         Rect bounds = new Rect((Rect) call(field(config, "windowConfiguration"), "getBounds"));
         if (bounds.isEmpty() || !surface.isValid()) return false;
-        Preview preview = new Preview(context, id, surface, bounds,
+        Preview preview = new Preview(context, task, surface, bounds,
                 left == null ? bounds.centerX() < screen(context).centerX() : left);
         previews.put(id, preview);
         try {
@@ -253,15 +330,52 @@ final class WindowControls {
         int bottom;
         ValueAnimator animation;
 
-        Preview(Context context, int id, SurfaceControl surface, Rect bounds, boolean left) {
+        final RunningTaskInfo task;
+        float tapY = Float.NaN;
+
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) tapY = event.getRawY();
+            return super.onTouchEvent(event);
+        }
+
+        Preview(Context context, RunningTaskInfo task, SurfaceControl surface, Rect bounds, boolean left) {
             super(context);
-            this.id = id;
+            this.task = task;
+            this.id = task.taskId;
             this.surface = surface;
             this.bounds = bounds;
             this.left = left;
             wm = context.getSystemService(WindowManager.class);
             setContentDescription("Restore window");
-            setOnClickListener(v -> restore(id));
+            setOnClickListener(v -> {
+                try {
+                    android.view.WindowMetrics metrics = wm.getMaximumWindowMetrics();
+                    Rect area = new Rect(metrics.getBounds());
+                    android.graphics.Insets insets = metrics.getWindowInsets().getInsetsIgnoringVisibility(
+                            WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                    area.set(area.left + insets.left, area.top + insets.top,
+                            area.right - insets.right, area.bottom - insets.bottom);
+                    Rect destination = new Rect(bounds);
+                    int margin = dp(getContext(), 8);
+                    int height = bounds.height();
+                    float y = Float.isNaN(tapY) ? bottom - getHeight() / 2f : tapY;
+                    int top = Math.max(area.top, Math.min(area.bottom - height,
+                            Math.round(y) - dp(getContext(), 20)));
+                    int x = left ? area.left + margin : area.right - bounds.width() - margin;
+                    destination.offsetTo(Math.max(area.left, Math.min(area.right - bounds.width(), x)), top);
+                    Class<?> type = Class.forName("android.window.WindowContainerTransaction");
+                    Class<?> organizer = Class.forName("android.window.WindowOrganizer");
+                    Object tx = type.getConstructor().newInstance();
+                    Object token = TaskInfo.class.getField("token").get(task);
+                    type.getMethod("setBounds", Class.forName("android.window.WindowContainerToken"), Rect.class)
+                            .invoke(tx, token, destination);
+                    organizer.getMethod("applyTransaction", type).invoke(organizer.getConstructor().newInstance(), tx);
+                    bounds.set(destination);
+                } catch (ReflectiveOperationException | RuntimeException e) {
+                    Log.w(TAG, "Cannot move restored window", e);
+                }
+                restore(id);
+            });
         }
 
         void show(float dx, float dy) {
