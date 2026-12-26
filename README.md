@@ -1,6 +1,6 @@
 # OpenFreeform
 
-An experimental LSPosed API 101 module and searchable floating-window launcher for AOSP-based ROMs. The minimum Android version is 11. Device compatibility is unverified.
+An experimental LSPosed API 101 module and searchable floating-window launcher for AOSP-based ROMs. The minimum Android version is 11. The window controls and Recents integration target LineageOS 24 (API 37).
 
 ## Build
 
@@ -14,7 +14,7 @@ Install `app/build/outputs/apk/debug/app-debug.apk`. The GitHub Actions workflow
 
 ## Use and verify
 
-1. Install the APK on a test device with an LSPosed build supporting modern API 101. Enable OpenFreeform and select both **System Framework** (`system`) and **System UI** (`com.android.systemui`). Recheck these scopes after reinstalling.
+1. Install the APK on a test device with an LSPosed build supporting modern API 101. Enable OpenFreeform and select **System Framework** (`system`), **System UI** (`com.android.systemui`) and **Launcher3 / Trebuchet** (`com.android.launcher3`). Recheck these scopes after reinstalling.
 2. Reboot. Check for the hook installation message with `adb logcat -b all -d -s OpenFreeform:I`.
 3. Open OpenFreeform, choose Compact, Medium or Large, search by label or package, then tap a resizable app that is not already running. Try moving and resizing the window. Switch to another fullscreen app and check that the floating window remains visible and interactive. Close it via its caption when finished.
 4. To inspect Android's task state, run `adb shell dumpsys activity activities` and look for the target task with `mode=freeform`. The log message alone only confirms hook installation.
@@ -24,7 +24,7 @@ Install `app/build/outputs/apk/debug/app-debug.apk`. The GitHub Actions workflow
 
 The [API 101 system-server callback](https://github.com/libxposed/api/blob/101.0.1/api/src/main/java/io/github/libxposed/api/XposedModuleInterface.java) installs a hook on [ApplicationPackageManager](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/core/java/android/app/ApplicationPackageManager.java). It returns true for the version-zero freeform feature check throughout system_server, including [ActivityTaskManagerService.retrieveSettings](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/services/core/java/com/android/server/wm/ActivityTaskManagerService.java). Other processes may still see the original feature value.
 
-The picker requests centered bounds and freeform mode 5 using the internal [AOSP ActivityOptions bundle key](https://android.googlesource.com/platform/prebuilts/fullsdk/sources/+/refs/heads/androidx-tv-material-release/android-34/android/app/ActivityOptions.java). A ROM may change these internals, reuse an existing fullscreen task or ignore the request. Try dismissing the task from Recents first. The module leaves app resize restrictions intact and relies on the ROM for multi-window support, captions, dragging and resizing. It does not add a Recents menu item.
+The picker requests centered bounds and freeform mode 5 using the internal [AOSP ActivityOptions bundle key](https://android.googlesource.com/platform/prebuilts/fullsdk/sources/+/refs/heads/androidx-tv-material-release/android-34/android/app/ActivityOptions.java). A ROM may change these internals, reuse an existing fullscreen task or ignore the request. Try dismissing the task from Recents first. The module leaves app resize restrictions intact and relies on the ROM for multi-window support, captions, dragging and resizing.
 
 ## LineageOS 24 window controls
 
@@ -38,6 +38,12 @@ For ADB updates signed with the same key, use `adb install --no-incremental -r p
 
 ## Window controls on LineageOS 24
 
-Drag the title bar to the top-left or top-right corner and release to minimize. The minus button picks the nearer edge, defaulting to the right for centered windows. Tap the exposed half of a live preview to return to the original size and position. The X button removes that task from Recents, so save any work first.
+Drag the title bar to the top-left or top-right corner and release to minimize. The window shrinks into the edge over 300 ms. The square button returns the same task to ordinary fullscreen mode and clears always-on-top. The minus button picks the nearer edge, defaulting to the right for centered windows. Tap the exposed half of a live preview to return to the original size and position. The X button removes that task from Recents, so save any work first.
 
 The previews scale the existing task surface. They do not capture screenshots, suspend the app or change its layout. SystemUI places a tap target over the visible part. Previews stack along each edge while space permits. Configuration changes such as rotation restore the windows. These controls target default-display freeform tasks and depend on the ROM's WM Shell implementation.
+
+## Recents and icon
+
+In Launcher3 Recents, open the menu above an individual resizable task and select **OpenFreeForm**. Third-party launchers and grouped cards are outside the scope of this integration.
+
+The icon uses [Google Material Symbols Outlined, select_window_2](https://fonts.google.com/icons?selected=Material+Symbols+Outlined:select_window_2), converted from the Google Fonts glyph into Android vector drawables. See [Apache 2.0 license](MATERIAL-SYMBOLS-LICENSE). The adaptive icon uses a thistle foreground on dark plum, with a monochrome layer for Android 13+ launchers that support themed icons.

@@ -84,6 +84,10 @@ public final class FreeformModule extends XposedModule {
 
     @Override
     public void onPackageReady(PackageReadyParam param) {
+        if ("com.android.launcher3".equals(param.getPackageName())) {
+            RecentsShortcut.install(this, param.getClassLoader());
+            return;
+        }
         if (!"com.android.systemui".equals(param.getPackageName())) return;
         new WindowControls().install(this, param.getClassLoader());
         // The caption listener checks this on both pointer movement and release.

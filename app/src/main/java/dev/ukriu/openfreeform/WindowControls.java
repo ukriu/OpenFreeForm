@@ -1,5 +1,7 @@
 package dev.ukriu.openfreeform;
 
+import android.animation.ValueAnimator;
+import android.view.animation.PathInterpolator;
 import android.app.ActivityManager.RunningTaskInfo;
 import android.app.TaskInfo;
 import android.content.Context;
@@ -60,7 +62,7 @@ final class WindowControls {
                 RunningTaskInfo task = (RunningTaskInfo) chain.getArg(0);
                 try {
                     Object actionsObject = chain.getThisObject();
-                    if (eligible(task) && minimize(actionsObject, task, null)) return null;
+                    if (eligible(task) && minimize(actionsObject, task, null, 0, 0)) return null;
                 } catch (ReflectiveOperationException | RuntimeException e) {
                     Log.w(TAG, "Minimize failed", e);
                 }
@@ -113,7 +115,8 @@ final class WindowControls {
                             try {
                                 Object result = chain.proceed(new Object[]{chain.getArg(0), up});
                                 try {
-                                    minimize(controls, task, left);
+                                    minimize(controls, task, left, event.getRawX() - down.getRawX(),
+                                            event.getRawY() - down.getRawY());
                                 } catch (ReflectiveOperationException | RuntimeException e) {
                                     Log.w(TAG, "Corner minimize failed", e);
                                 }
@@ -125,10 +128,47 @@ final class WindowControls {
                             down.recycle();
                         }
                     });
+            for (Method action : actions.getDeclaredMethods()) {
+                Class<?>[] params = action.getParameterTypes();
+                if (!action.getName().equals("onMaximizeOrRestore") || params.length == 0
+                        || params[0] != int.class || action.getReturnType() != void.class) continue;
+                module.hook(action).intercept(chain -> {
+                    try {
+                        int id = (int) chain.getArg(0);
+                        Object decor = decoration(chain.getThisObject(), id);
+                        RunningTaskInfo task = (RunningTaskInfo) call(decor, "getTaskInfo");
+                        if (eligible(task)) {
+                            restore(id);
+                            fullscreen(task, field(field(chain.getThisObject(), "mViewModel"), "mTransitions"));
+                            return null;
+                        }
+                    } catch (ReflectiveOperationException | RuntimeException e) {
+                        Log.w(TAG, "Cannot return task to fullscreen", e);
+                    }
+                    return chain.proceed();
+                });
+            }
             Log.i(TAG, "Installed freeform window controls");
         } catch (ReflectiveOperationException | RuntimeException | LinkageError | HookFailedError e) {
             Log.w(TAG, "Some window controls unavailable", e);
         }
+    }
+
+    // Change the existing task atomically, including its stacking policy.
+    private static void fullscreen(RunningTaskInfo task, Object transitions) throws ReflectiveOperationException {
+        Class<?> type = Class.forName("android.window.WindowContainerTransaction");
+        Class<?> tokenType = Class.forName("android.window.WindowContainerToken");
+        Class<?> handler = transitions.getClass().getClassLoader().loadClass(
+                "com.android.wm.shell.transition.Transitions$TransitionHandler");
+        Object token = TaskInfo.class.getField("token").get(task);
+        Object tx = type.getConstructor().newInstance();
+        type.getMethod("setAlwaysOnTop", tokenType, boolean.class).invoke(tx, token, false);
+        type.getMethod("setWindowingMode", tokenType, int.class).invoke(tx, token, 1);
+        type.getMethod("setBounds", tokenType, Rect.class).invoke(tx, token, new Rect());
+        type.getMethod("reorder", tokenType, boolean.class).invoke(tx, token, true);
+        // TRANSIT_CHANGE updates the surface crop and removes the freeform caption.
+        transitions.getClass().getMethod("startTransition", int.class, type, handler)
+                .invoke(transitions, 6, tx, null);
     }
 
     private static void recycle(MotionEvent event) {
@@ -164,7 +204,7 @@ final class WindowControls {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 
-    private boolean minimize(Object actions, RunningTaskInfo task, Boolean left)
+    private boolean minimize(Object actions, RunningTaskInfo task, Boolean left, float dx, float dy)
             throws ReflectiveOperationException {
         int id = task.taskId;
         if (previews.get(id) != null) return true;
@@ -177,7 +217,7 @@ final class WindowControls {
                 left == null ? bounds.centerX() < screen(context).centerX() : left);
         previews.put(id, preview);
         try {
-            preview.show();
+            preview.show(dx, dy);
             return true;
         } catch (RuntimeException e) {
             restore(id);
@@ -190,6 +230,7 @@ final class WindowControls {
         if (preview == null) return;
         previews.remove(id);
         try {
+            if (preview.animation != null) preview.animation.cancel();
             preview.transform(1f, preview.bounds.left, preview.bounds.top);
         } catch (RuntimeException e) {
             Log.w(TAG, "Task surface changed", e);
@@ -210,6 +251,7 @@ final class WindowControls {
         final boolean left;
         final WindowManager wm;
         int bottom;
+        ValueAnimator animation;
 
         Preview(Context context, int id, SurfaceControl surface, Rect bounds, boolean left) {
             super(context);
@@ -222,7 +264,7 @@ final class WindowControls {
             setOnClickListener(v -> restore(id));
         }
 
-        void show() {
+        void show(float dx, float dy) {
             Context context = getContext();
             Rect screen = screen(context);
             float scale = Math.min((float) dp(context, 96) / bounds.width(),
@@ -247,11 +289,28 @@ final class WindowControls {
             p.y = top;
             p.setTitle("OpenFreeform preview " + id);
             wm.addView(this, p);
-            transform(scale, left ? -half : screen.right - half, top);
+            int endX = left ? -half : screen.right - half;
+            int endY = top;
+            animation = ValueAnimator.ofFloat(0f, 1f);
+            animation.setDuration(300);
+            animation.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
+            animation.addUpdateListener(anim -> {
+                if (previews.get(id) != this) return;
+                float t = (float) anim.getAnimatedValue();
+                try {
+                    transform(1f + (scale - 1f) * t,
+                            endX + (bounds.left + dx - endX) * (1f - t),
+                            endY + (bounds.top + dy - endY) * (1f - t));
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "Preview animation interrupted", e);
+                    restore(id);
+                }
+            });
+            animation.start();
         }
 
         @android.annotation.TargetApi(33) // install() skips older versions.
-        void transform(float scale, int x, int y) {
+        void transform(float scale, float x, float y) {
             if (!surface.isValid()) return;
             try (SurfaceControl.Transaction tx = new SurfaceControl.Transaction()) {
                 tx.setScale(surface, scale, scale).setPosition(surface, x, y).apply();
