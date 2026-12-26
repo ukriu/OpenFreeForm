@@ -23,6 +23,7 @@ final class RecentsShortcut {
     private static final String QS = "com.android.quickstep.";
 
     static void install(FreeformModule module, ClassLoader loader) {
+        new OverviewWindows().install(module, loader);
         try {
             Class<?> factoryClass = loader.loadClass(QS + "TaskShortcutFactory");
             Class<?> shortcut = loader.loadClass(factoryClass.getName() + "$FreeformSystemShortcut");
