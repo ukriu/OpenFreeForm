@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">OpenFreeform</string>
+    <string name="description">Enable freeform window support in Android Framework and launch apps in floating windows.</string>
+    <string name="hint">Search apps or packages</string>
+    <string name="instructions">Tap an app to open a floating window.</string>
+    <string name="loading">Loading apps…</string>
+    <string name="empty">No matching apps</string>
+    <string name="failed">Could not open %1$s. Check that the app is enabled.</string>
+</resources>
