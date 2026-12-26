@@ -1,0 +1,13 @@
+<resources>
+    <style name="AppTheme" parent="Theme.Material3Expressive.DayNight.NoActionBar">
+        <item name="colorPrimary">#D8BFD8</item>
+        <item name="colorOnPrimary">#39233E</item>
+        <item name="colorSecondaryContainer">#513B55</item>
+        <item name="colorOnSecondaryContainer">#F7DCFA</item>
+        <item name="colorSurface">#171318</item>
+        <item name="colorOnSurface">#EDE0EB</item>
+        <item name="colorSurfaceContainer">#2B242D</item>
+        <item name="colorOnSurfaceVariant">#D0C3CF</item>
+        <item name="android:windowBackground">?attr/colorSurface</item>
+    </style>
+</resources>

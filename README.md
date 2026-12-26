@@ -2,6 +2,16 @@
 
 An experimental LSPosed API 101 module and searchable floating-window launcher for AOSP-based ROMs. The minimum Android version is 11. The window controls and Recents integration target LineageOS 24 (API 37).
 
+## App picker
+
+Choose a starting size, then tap an icon in the grid. Search matches both app names and package IDs. Drag down the letter strip to jump between sections. Accented Latin names are grouped with their base letter and other initials appear under #.
+
+The palette button switches between the default thistle theme and Material dynamic colors on supported Android 12+ devices. Both follow the system light or dark setting.
+
+## Resizing
+
+On supported ROMs, the SystemUI hook handles freeform edge drags and the framework hook skips minimum task dimensions for nonempty freeform bounds. Reboot after updating to load both hooks. The initial size presets do not constrain subsequent resizing. The window must retain positive area and resizing stays inside the available display. Apps may clip content or hide controls when shrunk below their intended size.
+
 ## Build
 
 Use JDK 17, Gradle 8.11.1 and the Android SDK with platform 36 and build tools 35.0.0. Set ANDROID_HOME to the SDK location or set sdk.dir in local.properties. From the project root run
@@ -24,7 +34,7 @@ Install `app/build/outputs/apk/debug/app-debug.apk`. The GitHub Actions workflow
 
 The [API 101 system-server callback](https://github.com/libxposed/api/blob/101.0.1/api/src/main/java/io/github/libxposed/api/XposedModuleInterface.java) installs a hook on [ApplicationPackageManager](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/core/java/android/app/ApplicationPackageManager.java). It returns true for the version-zero freeform feature check throughout system_server, including [ActivityTaskManagerService.retrieveSettings](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/services/core/java/com/android/server/wm/ActivityTaskManagerService.java). Other processes may still see the original feature value.
 
-The picker requests centered bounds and freeform mode 5 using the internal [AOSP ActivityOptions bundle key](https://android.googlesource.com/platform/prebuilts/fullsdk/sources/+/refs/heads/androidx-tv-material-release/android-34/android/app/ActivityOptions.java). A ROM may change these internals, reuse an existing fullscreen task or ignore the request. Try dismissing the task from Recents first. The module leaves app resize restrictions intact and relies on the ROM for multi-window support, captions, dragging and resizing.
+The picker requests centered bounds and freeform mode 5 using the internal [AOSP ActivityOptions bundle key](https://android.googlesource.com/platform/prebuilts/fullsdk/sources/+/refs/heads/androidx-tv-material-release/android-34/android/app/ActivityOptions.java). A ROM may change these internals, reuse an existing fullscreen task or ignore the request. Try dismissing the task from Recents first. Apps still need to support entering freeform mode. The module relies on the ROM for native window decorations and task management.
 
 ## LineageOS 24 window controls
 

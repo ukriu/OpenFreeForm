@@ -1,151 +1,209 @@
 package dev.ukriu.openfreeform;
 
-import android.app.Activity;
 import android.app.ActivityOptions;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
-import android.view.Gravity;
+import android.util.LruCache;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ArrayAdapter;
+import android.widget.AbsListView;
+import android.widget.BaseAdapter;
 import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.ListView;
-import android.widget.Spinner;
+import android.widget.GridView;
+import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+
+import com.google.android.material.button.MaterialButtonToggleGroup;
+import com.google.android.material.color.DynamicColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-public final class MainActivity extends Activity {
-    // AOSP ActivityOptions.setLaunchWindowingMode is hidden from the public SDK.
+public final class MainActivity extends AppCompatActivity {
     private static final String WINDOWING_MODE = "android.activity.windowingMode";
     private static final int FREEFORM = 5;
+    private final int[] presets = {R.id.compact, R.id.medium, R.id.large};
+    private final List<Entry> apps = new ArrayList<>();
+    private final List<Entry> matches = new ArrayList<>();
+    private final ExecutorService workers = Executors.newFixedThreadPool(3);
+    private final LruCache<ComponentName, Bitmap> icons = new LruCache<>(72);
+    private EditText search;
+    private GridView grid;
+    private AlphabetBar alphabet;
+    private int preset;
 
     private static final class Entry {
         final ComponentName component;
-        final String label;
-        final String search;
+        final ResolveInfo info;
+        final String label, search;
+        final int section;
 
         Entry(ResolveInfo info, PackageManager pm) {
+            this.info = info;
             component = new ComponentName(info.activityInfo.packageName, info.activityInfo.name);
-            label = info.loadLabel(pm).toString();
+            label = info.loadLabel(pm).toString().trim();
             search = (label + " " + component.getPackageName()).toLowerCase(Locale.ROOT);
+            section = AlphabetBar.section(label);
         }
     }
 
-    private final List<Entry> apps = new ArrayList<>();
-    private ArrayAdapter<Entry> adapter;
-    private EditText search;
-    private Spinner windowSize;
-
-    @Override
-    protected void onCreate(Bundle state) {
+    @Override protected void onCreate(Bundle state) {
+        if (getPreferences(MODE_PRIVATE).getBoolean("dynamic", false)) {
+            DynamicColors.applyToActivityIfAvailable(this);
+        }
         super.onCreate(state);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setFitsSystemWindows(true);
-        root.setBackgroundColor(0xff112631);
-        int pad = Math.round(16 * getResources().getDisplayMetrics().density);
-        root.setPadding(pad, pad, pad, 0);
-
-        TextView title = new TextView(this);
-        title.setText(R.string.app_name);
-        title.setTextSize(28);
-        title.setTextColor(0xff80e6cf);
-        root.addView(title);
-        TextView instructions = new TextView(this);
-        instructions.setText(R.string.instructions);
-        instructions.setPadding(0, pad / 2, 0, pad);
-        root.addView(instructions);
-        windowSize = new Spinner(this);
-        windowSize.setContentDescription(getString(R.string.size));
-        ArrayAdapter<CharSequence> sizes = ArrayAdapter.createFromResource(this,
-                R.array.sizes, android.R.layout.simple_spinner_item);
-        sizes.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        windowSize.setAdapter(sizes);
-        windowSize.setSelection(getPreferences(MODE_PRIVATE).getInt("size", 1));
-        root.addView(windowSize);
-        search = new EditText(this);
-        search.setHint(R.string.hint);
-        search.setSingleLine();
-        root.addView(search);
-        ListView list = new ListView(this);
-        TextView empty = new TextView(this);
-        empty.setGravity(Gravity.CENTER);
-        empty.setText(R.string.loading);
-        root.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1));
-        root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-        list.setEmptyView(empty);
-        adapter = new ArrayAdapter<Entry>(this, android.R.layout.simple_list_item_2,
-                android.R.id.text1) {
-            @Override
-            public View getView(int position, View recycled, ViewGroup parent) {
-                View row = recycled == null
-                        ? getLayoutInflater().inflate(android.R.layout.simple_list_item_2, parent, false)
-                        : recycled;
-                Entry app = getItem(position);
-                TextView label = row.findViewById(android.R.id.text1);
-                TextView pkg = row.findViewById(android.R.id.text2);
-                label.setSingleLine();
-                label.setText(app.label);
-                pkg.setText(app.component.getPackageName());
-                return row;
+        setContentView(R.layout.activity_main);
+        View header = findViewById(R.id.header);
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root), (v, window) -> {
+            Insets insets = window.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
+            v.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+            return window;
+        });
+        header.findViewById(R.id.palette).setOnClickListener(v -> chooseColors());
+        MaterialButtonToggleGroup sizes = findViewById(R.id.sizes);
+        preset = getPreferences(MODE_PRIVATE).getInt("size", 1);
+        sizes.check(presets[preset]);
+        sizes.addOnButtonCheckedListener((group, id, checked) -> {
+            if (!checked) return;
+            preset = id == R.id.compact ? 0 : id == R.id.large ? 2 : 1;
+            getPreferences(MODE_PRIVATE).edit().putInt("size", preset).apply();
+        });
+        grid = findViewById(R.id.grid);
+        alphabet = findViewById(R.id.alphabet);
+        alphabet.bind(grid, findViewById(R.id.letter));
+        grid.setEmptyView(findViewById(R.id.empty));
+        grid.setAdapter(adapter);
+        grid.setOnItemClickListener((parent, view, position, id) -> launch(matches.get(position)));
+        grid.setOnScrollListener(new AbsListView.OnScrollListener() {
+            public void onScrollStateChanged(AbsListView view, int scrollState) {}
+            public void onScroll(AbsListView view, int first, int count, int total) {
+                if (first < matches.size()) alphabet.highlight(matches.get(first).section);
             }
-        };
-        list.setAdapter(adapter);
-        list.setOnItemClickListener((parent, row, position, id) -> launch(adapter.getItem(position)));
+        });
+        search = findViewById(R.id.search);
+        View clear = findViewById(R.id.clear);
+        clear.setOnClickListener(v -> search.setText(""));
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            public void afterTextChanged(Editable s) { filter(); }
-        });
-        setContentView(root);
-        new Thread(() -> {
-            PackageManager pm = getPackageManager();
-            Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-            List<Entry> result = new ArrayList<>();
-            for (ResolveInfo info : pm.queryIntentActivities(query, 0)) {
-                if (info.activityInfo.exported && !getPackageName().equals(info.activityInfo.packageName)) {
-                    result.add(new Entry(info, pm));
-                }
-            }
-            Collator order = Collator.getInstance();
-            result.sort((a, b) -> order.compare(a.label, b.label));
-            runOnUiThread(() -> {
-                if (isDestroyed() || isFinishing()) return;
-                apps.addAll(result);
-                empty.setText(R.string.empty);
+            public void afterTextChanged(Editable s) {
+                clear.setVisibility(s.length() > 0 ? View.VISIBLE : View.GONE);
                 filter();
-            });
-        }, "App discovery").start();
+            }
+        });
+        workers.execute(this::discover);
+    }
+
+    private void chooseColors() {
+        boolean dynamic = getPreferences(MODE_PRIVATE).getBoolean("dynamic", false);
+        CharSequence[] choices = DynamicColors.isDynamicColorAvailable()
+                ? new CharSequence[]{getText(R.string.thistle), getText(R.string.dynamic)}
+                : new CharSequence[]{getText(R.string.thistle)};
+        new MaterialAlertDialogBuilder(this).setTitle(R.string.theme)
+                .setSingleChoiceItems(choices, dynamic ? 1 : 0, (dialog, index) -> {
+                    dialog.dismiss();
+                    if (dynamic == (index == 1)) return;
+                    getPreferences(MODE_PRIVATE).edit().putBoolean("dynamic", index == 1).apply();
+                    recreate();
+                }).show();
+    }
+
+    private void discover() {
+        PackageManager pm = getPackageManager();
+        Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<Entry> result = new ArrayList<>();
+        for (ResolveInfo info : pm.queryIntentActivities(query, 0)) {
+            if (info.activityInfo.exported && !getPackageName().equals(info.activityInfo.packageName)) {
+                result.add(new Entry(info, pm));
+            }
+        }
+        Collator order = Collator.getInstance();
+        result.sort((a, b) -> a.section == b.section
+                ? order.compare(a.label, b.label) : Integer.compare(a.section, b.section));
+        runOnUiThread(() -> {
+            if (isDestroyed() || isFinishing()) return;
+            apps.addAll(result);
+            ((TextView) findViewById(R.id.empty)).setText(R.string.empty);
+            filter();
+        });
     }
 
     private void filter() {
         String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
-        adapter.setNotifyOnChange(false);
-        adapter.clear();
+        matches.clear();
+        alphabet.reset();
         for (Entry app : apps) {
-            if (app.search.contains(query)) adapter.add(app);
+            if (app.search.contains(query)) {
+                alphabet.index(app.section, matches.size());
+                matches.add(app);
+            }
         }
+        alphabet.setVisibility(matches.isEmpty() ? View.GONE : View.VISIBLE);
         adapter.notifyDataSetChanged();
+        grid.setSelection(0);
+    }
+
+    private final BaseAdapter adapter = new BaseAdapter() {
+        public int getCount() { return matches.size(); }
+        public Entry getItem(int position) { return matches.get(position); }
+        public long getItemId(int position) { return position; }
+        public View getView(int position, View cell, ViewGroup parent) {
+            if (cell == null) cell = getLayoutInflater().inflate(R.layout.app_cell, parent, false);
+            Entry app = getItem(position);
+            ((TextView) cell.findViewById(R.id.app_label)).setText(app.label);
+            ImageView image = cell.findViewById(R.id.app_icon);
+            if (image.getTag() != app) {
+                image.setTag(app);
+                Bitmap cached = icons.get(app.component);
+                image.setImageBitmap(cached);
+                if (cached == null) workers.execute(() -> loadIcon(app, image));
+            }
+            return cell;
+        }
+    };
+
+    private void loadIcon(Entry app, ImageView image) {
+        Drawable icon = app.info.loadIcon(getPackageManager());
+        int side = Math.round(54 * getResources().getDisplayMetrics().density);
+        Bitmap bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
+        icon.setBounds(0, 0, side, side);
+        icon.draw(new Canvas(bitmap));
+        icons.put(app.component, bitmap);
+        runOnUiThread(() -> {
+            if (!isDestroyed() && image.getTag() == app) image.setImageBitmap(bitmap);
+        });
+    }
+
+    @Override protected void onDestroy() {
+        workers.shutdownNow();
+        super.onDestroy();
     }
 
     private void launch(Entry app) {
         Point size = new Point();
         getWindowManager().getDefaultDisplay().getSize(size);
-        int preset = windowSize.getSelectedItemPosition();
-        getPreferences(MODE_PRIVATE).edit().putInt("size", preset).apply();
         int x = size.x / (preset == 0 ? 5 : preset == 2 ? 16 : 8);
         int y = size.y / (preset == 0 ? 4 : preset == 2 ? 10 : 6);
         Rect bounds = new Rect(x, y, size.x - x, size.y - y);
