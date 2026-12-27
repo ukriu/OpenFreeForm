@@ -142,9 +142,9 @@ final class WindowControls {
                 RunningTaskInfo task = (RunningTaskInfo) chain.getArg(0);
                 try {
                     if (!eligible(task)) return chain.proceed();
-                    Object transitions = field(field(chain.getThisObject(), "mViewModel"), "mTransitions");
+                    Context context = (Context) field(chain.getThisObject(), "mContext");
                     restore(task.taskId);
-                    backgroundTask(task, transitions);
+                    returnToHome(context, task);
                 } catch (ReflectiveOperationException | RuntimeException e) {
                     Log.w(TAG, "Cannot send window to the background", e);
                 }
@@ -302,18 +302,21 @@ final class WindowControls {
         }
     }
 
-    private static void backgroundTask(RunningTaskInfo task, Object transitions) throws ReflectiveOperationException {
+    private static void returnToHome(Context context, RunningTaskInfo task) throws ReflectiveOperationException {
         Class<?> type = Class.forName("android.window.WindowContainerTransaction");
         Class<?> tokenType = Class.forName("android.window.WindowContainerToken");
-        Class<?> handler = transitions.getClass().getClassLoader().loadClass(
-                "com.android.wm.shell.transition.Transitions$TransitionHandler");
+        Class<?> organizer = Class.forName("android.window.WindowOrganizer");
         Object token = TaskInfo.class.getField("token").get(task);
         Object transaction = type.getConstructor().newInstance();
         type.getMethod("setAlwaysOnTop", tokenType, boolean.class).invoke(transaction, token, false);
-        type.getMethod("reorder", tokenType, boolean.class).invoke(transaction, token, false);
-        // TRANSIT_TO_BACK preserves the task and lets Shell animate it behind the other tasks.
-        transitions.getClass().getMethod("startTransition", int.class, type, handler)
-                .invoke(transitions, 4, transaction, null);
+        organizer.getMethod("applyTransaction", type)
+                .invoke(organizer.getConstructor().newInstance(), transaction);
+        // Keep this task in front until Home starts so it receives Android's
+        // user-leaving lifecycle and can choose its normal background behavior.
+        android.content.Intent home = new android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .addCategory(android.content.Intent.CATEGORY_HOME)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(home);
     }
 
     // Change the existing task atomically, including its stacking policy.
