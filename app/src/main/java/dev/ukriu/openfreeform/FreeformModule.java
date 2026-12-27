@@ -94,6 +94,7 @@ public final class FreeformModule extends XposedModule {
         if (!"com.android.systemui".equals(param.getPackageName())) return;
         ResizeHooks.installShell(this, param.getClassLoader());
         DisplayHooks.installCaption(this, param.getClassLoader());
+        new RecentsWindows().install(this, param.getClassLoader());
         new WindowControls().install(this, param.getClassLoader());
         // The caption listener checks this on both pointer movement and release.
         // A rejected drop restores the original surface position without a resize.

@@ -63,3 +63,7 @@ The icon uses [Google Material Symbols Outlined, select_window_2](https://fonts.
 On LineageOS 24, OpenFreeform fits freeform windows to the stable display bounds with a uniform scale factor. Android retains the requested bounds so rotating back restores the previous size and position unless you resize or move the task. The app can still adapt its internal layout to the available space.
 
 The caption uses a separate density based on display height, ranging from 60% to 80% of normal density. This scales the title, buttons and hit areas together. A fullscreen app can request immersive status and navigation bars while a freeform task is on top. System gestures and explicit system bar policies still apply.
+
+## Recents gestures
+
+SystemUI temporarily suspends freeform task stacking in the Recents start transaction. Launcher3 supplies task thumbnails before the floating surfaces are hidden, then signals when Overview closes. The module restores the surfaces and task stacking after the transition completes. This handles both the gesture animation and Launcher3's direct Overview path from Home.
