@@ -1,6 +1,8 @@
 package com.ukriu.openfreeform;
 
 import android.animation.ValueAnimator;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.view.animation.PathInterpolator;
 import android.app.ActivityManager.RunningTaskInfo;
 import android.app.TaskInfo;
@@ -47,7 +49,16 @@ final class WindowControls {
     private void hint(Context context, int side, Rect bounds) {
         if (side == hintSide) return;
         if (hint != null) {
-            hint.getContext().getSystemService(WindowManager.class).removeViewImmediate(hint);
+            View leaving = hint;
+            leaving.animate().cancel();
+            leaving.animate().alpha(0f).scaleX(.82f).scaleY(.82f)
+                    .translationY(-dp(context, 6)).setDuration(140)
+                    .setInterpolator(new PathInterpolator(.4f, 0f, 1f, 1f))
+                    .withEndAction(() -> {
+                        if (leaving.getParent() != null) {
+                            leaving.getContext().getSystemService(WindowManager.class).removeViewImmediate(leaving);
+                        }
+                    }).start();
             hint = null;
             hintSide = 0;
         }
@@ -81,6 +92,12 @@ final class WindowControls {
         context.getSystemService(WindowManager.class).addView(marker, layout);
         hint = marker;
         hintSide = side;
+        marker.setAlpha(0f);
+        marker.setScaleX(.82f);
+        marker.setScaleY(.82f);
+        marker.setTranslationY(-dp(context, 6));
+        marker.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                .setDuration(180).setInterpolator(new PathInterpolator(.2f, 0f, 0f, 1f)).start();
     }
 
     void install(FreeformModule module, ClassLoader loader) {
@@ -347,6 +364,10 @@ final class WindowControls {
         final WindowManager wm;
         int bottom;
         ValueAnimator animation;
+        float currentScale = 1f;
+        float currentX;
+        float currentY;
+        boolean restoring;
 
         final RunningTaskInfo task;
         float tapY = Float.NaN;
@@ -362,10 +383,13 @@ final class WindowControls {
             this.id = task.taskId;
             this.surface = surface;
             this.bounds = bounds;
+            currentX = bounds.left;
+            currentY = bounds.top;
             this.left = left;
             wm = context.getSystemService(WindowManager.class);
             setContentDescription("Restore window");
             setOnClickListener(v -> {
+                if (restoring) return;
                 try {
                     android.view.WindowMetrics metrics = wm.getMaximumWindowMetrics();
                     Rect area = new Rect(metrics.getBounds());
@@ -381,19 +405,59 @@ final class WindowControls {
                             Math.round(y) - dp(getContext(), 20)));
                     int x = left ? area.left + margin : area.right - bounds.width() - margin;
                     destination.offsetTo(Math.max(area.left, Math.min(area.right - bounds.width(), x)), top);
-                    Class<?> type = Class.forName("android.window.WindowContainerTransaction");
-                    Class<?> organizer = Class.forName("android.window.WindowOrganizer");
-                    Object tx = type.getConstructor().newInstance();
-                    Object token = TaskInfo.class.getField("token").get(task);
-                    type.getMethod("setBounds", Class.forName("android.window.WindowContainerToken"), Rect.class)
-                            .invoke(tx, token, destination);
-                    organizer.getMethod("applyTransaction", type).invoke(organizer.getConstructor().newInstance(), tx);
-                    bounds.set(destination);
-                } catch (ReflectiveOperationException | RuntimeException e) {
-                    Log.w(TAG, "Cannot move restored window", e);
+                    restoring = true;
+                    setEnabled(false);
+                    animateTo(1f, destination.left, destination.top, () -> {
+                        try {
+                            Class<?> type = Class.forName("android.window.WindowContainerTransaction");
+                            Class<?> organizer = Class.forName("android.window.WindowOrganizer");
+                            Object tx = type.getConstructor().newInstance();
+                            Object token = TaskInfo.class.getField("token").get(task);
+                            type.getMethod("setBounds", Class.forName("android.window.WindowContainerToken"), Rect.class)
+                                    .invoke(tx, token, destination);
+                            organizer.getMethod("applyTransaction", type)
+                                    .invoke(organizer.getConstructor().newInstance(), tx);
+                            bounds.set(destination);
+                        } catch (ReflectiveOperationException | RuntimeException e) {
+                            Log.w(TAG, "Cannot move restored window", e);
+                        }
+                        restore(id);
+                    });
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "Cannot animate restored window", e);
+                    restore(id);
                 }
-                restore(id);
             });
+        }
+
+        private void animateTo(float targetScale, float targetX, float targetY, Runnable completion) {
+            if (animation != null) animation.cancel();
+            float startScale = currentScale;
+            float startX = currentX;
+            float startY = currentY;
+            animation = ValueAnimator.ofFloat(0f, 1f);
+            animation.setDuration(300);
+            animation.setInterpolator(new PathInterpolator(.2f, 0f, 0f, 1f));
+            animation.addUpdateListener(anim -> {
+                if (previews.get(id) != this) return;
+                float progress = (float) anim.getAnimatedValue();
+                try {
+                    transform(startScale + (targetScale - startScale) * progress,
+                            startX + (targetX - startX) * progress,
+                            startY + (targetY - startY) * progress);
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "Preview animation interrupted", e);
+                    restore(id);
+                }
+            });
+            animation.addListener(new AnimatorListenerAdapter() {
+                boolean cancelled;
+                @Override public void onAnimationCancel(Animator animator) { cancelled = true; }
+                @Override public void onAnimationEnd(Animator animator) {
+                    if (!cancelled && previews.get(id) == Preview.this && completion != null) completion.run();
+                }
+            });
+            animation.start();
         }
 
         void show(float dx, float dy) {
@@ -423,22 +487,8 @@ final class WindowControls {
             wm.addView(this, p);
             int endX = left ? -half : screen.right - half;
             int endY = top;
-            animation = ValueAnimator.ofFloat(0f, 1f);
-            animation.setDuration(300);
-            animation.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
-            animation.addUpdateListener(anim -> {
-                if (previews.get(id) != this) return;
-                float t = (float) anim.getAnimatedValue();
-                try {
-                    transform(1f + (scale - 1f) * t,
-                            endX + (bounds.left + dx - endX) * (1f - t),
-                            endY + (bounds.top + dy - endY) * (1f - t));
-                } catch (RuntimeException e) {
-                    Log.w(TAG, "Preview animation interrupted", e);
-                    restore(id);
-                }
-            });
-            animation.start();
+            transform(1f, bounds.left + dx, bounds.top + dy);
+            animateTo(scale, endX, endY, null);
         }
 
         @android.annotation.TargetApi(33) // install() skips older versions.
@@ -446,6 +496,9 @@ final class WindowControls {
             if (!surface.isValid()) return;
             try (SurfaceControl.Transaction tx = new SurfaceControl.Transaction()) {
                 tx.setScale(surface, scale, scale).setPosition(surface, x, y).apply();
+                currentScale = scale;
+                currentX = x;
+                currentY = y;
             }
         }
 
