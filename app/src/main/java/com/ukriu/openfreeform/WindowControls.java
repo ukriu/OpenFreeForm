@@ -141,20 +141,14 @@ final class WindowControls {
             module.hook(actions.getDeclaredMethod("onClose", RunningTaskInfo.class)).intercept(chain -> {
                 RunningTaskInfo task = (RunningTaskInfo) chain.getArg(0);
                 try {
-                    if (eligible(task)) {
-                        Object service = Class.forName("android.app.ActivityTaskManager")
-                                .getMethod("getService").invoke(null);
-                        Method remove = Class.forName("android.app.IActivityTaskManager")
-                                .getMethod("removeTask", int.class);
-                        if (Boolean.TRUE.equals(remove.invoke(service, task.taskId))) {
-                            restore(task.taskId);
-                            return null;
-                        }
-                    }
+                    if (!eligible(task)) return chain.proceed();
+                    Object transitions = field(field(chain.getThisObject(), "mViewModel"), "mTransitions");
+                    restore(task.taskId);
+                    backgroundTask(task, transitions);
                 } catch (ReflectiveOperationException | RuntimeException e) {
-                    Log.w(TAG, "Close failed", e);
+                    Log.w(TAG, "Cannot send window to the background", e);
                 }
-                return chain.proceed();
+                return null;
             });
             module.hook(model.getDeclaredMethod("onTaskInfoChanged", RunningTaskInfo.class)).intercept(chain -> {
                 Object result = chain.proceed();
@@ -306,6 +300,20 @@ final class WindowControls {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError | HookFailedError e) {
             Log.w(TAG, "Native indicator hook unavailable", e);
         }
+    }
+
+    private static void backgroundTask(RunningTaskInfo task, Object transitions) throws ReflectiveOperationException {
+        Class<?> type = Class.forName("android.window.WindowContainerTransaction");
+        Class<?> tokenType = Class.forName("android.window.WindowContainerToken");
+        Class<?> handler = transitions.getClass().getClassLoader().loadClass(
+                "com.android.wm.shell.transition.Transitions$TransitionHandler");
+        Object token = TaskInfo.class.getField("token").get(task);
+        Object transaction = type.getConstructor().newInstance();
+        type.getMethod("setAlwaysOnTop", tokenType, boolean.class).invoke(transaction, token, false);
+        type.getMethod("reorder", tokenType, boolean.class).invoke(transaction, token, false);
+        // TRANSIT_TO_BACK preserves the task and lets Shell animate it behind the other tasks.
+        transitions.getClass().getMethod("startTransition", int.class, type, handler)
+                .invoke(transitions, 4, transaction, null);
     }
 
     // Change the existing task atomically, including its stacking policy.

@@ -48,7 +48,7 @@ For ADB updates signed with the same key, use `adb install --no-incremental -r p
 
 ## Window controls on LineageOS 24
 
-Drag the title bar to the top-left or top-right corner and release to minimize. The window shrinks into the edge over 300 ms. The square button returns the same task to ordinary fullscreen mode and clears always-on-top. The minus button picks the nearer edge, defaulting to the right for centered windows. A small rectangle marks the active minimize corner during a drag. Tap the exposed half of the preview to restore the window at its previous size with its title bar near your tap. The X button removes that task from Recents, so save any work first.
+Drag the title bar to the top-left or top-right corner and release to minimize. The window shrinks into the edge over 300 ms. The square button returns the same task to ordinary fullscreen mode and clears always-on-top. The minus button picks the nearer edge, defaulting to the right for centered windows. A small rectangle marks the active minimize corner during a drag. Tap the exposed half of the preview to restore the window at its previous size with its title bar near your tap. The X button sends the selected task to the background and keeps it in Recents.
 
 The previews scale the existing task surface. They do not capture screenshots, suspend the app or change its layout. SystemUI places a tap target over the visible part. Previews stack along each edge while space permits. Configuration changes such as rotation restore the windows. These controls target default-display freeform tasks and depend on the ROM's WM Shell implementation.
 
