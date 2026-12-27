@@ -35,6 +35,7 @@ final class WindowControls {
     private final SparseArray<Preview> previews = new SparseArray<>();
     private final WeakHashMap<Object, MotionEvent> starts = new WeakHashMap<>();
 
+    private boolean previewsSuppressed;
     private View hint;
     private int hintSide;
 
@@ -100,6 +101,38 @@ final class WindowControls {
                 .setDuration(180).setInterpolator(new PathInterpolator(.2f, 0f, 0f, 1f)).start();
     }
 
+    void setPreviewsSuppressed(boolean suppressed) {
+        previewsSuppressed = suppressed;
+    }
+
+    @android.annotation.TargetApi(33)
+    void addMinimizedTransforms(SurfaceControl.Transaction transaction) {
+        if (previewsSuppressed) return;
+        for (int index = 0; index < previews.size(); index++) {
+            Preview preview = previews.valueAt(index);
+            if (preview.restoring || !preview.surface.isValid()
+                    || (preview.animation != null && preview.animation.isRunning())) continue;
+            // Recents can leave the task leash below the fullscreen task even
+            // after its logical always-on-top state is restored. This layer is
+            // local to the task display area, below system windows.
+            transaction.setLayer(preview.surface, Integer.MAX_VALUE)
+                    .setAlpha(preview.surface, 1f)
+                    .setScale(preview.surface, preview.currentScale, preview.currentScale)
+                    .setPosition(preview.surface, preview.currentX, preview.currentY);
+        }
+    }
+
+    @android.annotation.TargetApi(33)
+    void reapplyMinimizedTransforms() {
+        if (previews.size() == 0) return;
+        try (SurfaceControl.Transaction transaction = new SurfaceControl.Transaction()) {
+            addMinimizedTransforms(transaction);
+            transaction.apply();
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Cannot reapply minimized window transforms", e);
+        }
+    }
+
     void install(FreeformModule module, ClassLoader loader) {
         if (Build.VERSION.SDK_INT < 33) return;
         try {
@@ -122,6 +155,15 @@ final class WindowControls {
                     Log.w(TAG, "Close failed", e);
                 }
                 return chain.proceed();
+            });
+            module.hook(model.getDeclaredMethod("onTaskInfoChanged", RunningTaskInfo.class)).intercept(chain -> {
+                Object result = chain.proceed();
+                RunningTaskInfo task = (RunningTaskInfo) chain.getArg(0);
+                if (previews.get(task.taskId) != null) {
+                    // Relayout applies its surface transaction before this queued update.
+                    new android.os.Handler(android.os.Looper.myLooper()).post(this::reapplyMinimizedTransforms);
+                }
+                return result;
             });
             module.hook(model.getDeclaredMethod("onTaskVanished", RunningTaskInfo.class))
                     .intercept(chain -> {
@@ -493,12 +535,13 @@ final class WindowControls {
 
         @android.annotation.TargetApi(33) // install() skips older versions.
         void transform(float scale, float x, float y) {
-            if (!surface.isValid()) return;
+            currentScale = scale;
+            currentX = x;
+            currentY = y;
+            if (!surface.isValid() || previewsSuppressed) return;
             try (SurfaceControl.Transaction tx = new SurfaceControl.Transaction()) {
-                tx.setScale(surface, scale, scale).setPosition(surface, x, y).apply();
-                currentScale = scale;
-                currentX = x;
-                currentY = y;
+                tx.setLayer(surface, Integer.MAX_VALUE).setAlpha(surface, 1f)
+                        .setScale(surface, scale, scale).setPosition(surface, x, y).apply();
             }
         }
 

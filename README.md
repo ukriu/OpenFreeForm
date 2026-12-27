@@ -54,7 +54,7 @@ The previews scale the existing task surface. They do not capture screenshots, s
 
 ## Recents and icon
 
-In Launcher3 Recents, open the menu above an individual resizable task and select **OpenFreeForm**. Third-party launchers and grouped cards are outside the scope of this integration.
+In Launcher3 Recents, open the menu above an individual resizable task and select **OpenFreeForm**. The module inserts its own shortcut after App info. The same action is available when holding an app icon on the home screen or in the app drawer. It launches the app for the selected Android user or moves its existing task into a floating window. Launcher3 supplies any stock Freeform action separately. Third-party launchers and grouped cards are outside the scope of this integration.
 
 The icon uses [Google Material Symbols Outlined, select_window_2](https://fonts.google.com/icons?selected=Material+Symbols+Outlined:select_window_2), converted from the Google Fonts glyph into Android vector drawables. See [Apache 2.0 license](MATERIAL-SYMBOLS-LICENSE). The adaptive icon uses a thistle foreground on dark plum, with a monochrome layer for Android 13+ launchers that support themed icons.
 
@@ -74,3 +74,7 @@ SystemUI temporarily suspends freeform task stacking in the Recents start transa
 The Android package is `com.ukriu.openfreeform`. Enable this module in LSPosed with System Framework, System UI and Launcher3 scope, then reboot when migrating from the earlier package.
 
 The minimize target preserves the dragged window's aspect ratio and fits inside a 128 dp box, with smaller limits on compact displays. Its fill and outline follow Android's wallpaper palette. Starting-size presets appear at the bottom of the picker under Initial Window Size.
+
+The launcher shortcut extends Launcher3’s SystemShortcut through a separate class loader. The launcher-stubs library supplies compile-time signatures through a compileOnly dependency. Its classes are excluded from the APK.
+
+Minimized previews retain their scale, position and stacking when leaving Recents, so they stay minimized until tapped.

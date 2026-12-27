@@ -17,6 +17,12 @@ final class RecentsWindows {
     private final LinkedHashMap<Integer, Object> suspended = new LinkedHashMap<>();
     private final java.util.ArrayList<android.view.SurfaceControl> hidden = new java.util.ArrayList<>();
     private Object taskOrganizer;
+    private final WindowControls windows;
+
+    RecentsWindows(WindowControls windows) {
+        this.windows = windows;
+    }
+
     private int generation;
     private volatile boolean overviewVisible;
     private Handler transitionThread;
@@ -64,7 +70,14 @@ final class RecentsWindows {
                                             hideLiveWindows();
                                         }
                                     }, 120);
-                                    else if (!animationRunning) restore(transaction, pin, handle, mode);
+                                    else if (!animationRunning) {
+                                        int expected = generation;
+                                        dispatch.postDelayed(() -> {
+                                            if (generation == expected && !overviewVisible && !animationRunning) {
+                                                restore(transaction, pin, handle, mode);
+                                            }
+                                        }, 250);
+                                    }
                                 });
                             }
                         }, new android.content.IntentFilter("com.ukriu.openfreeform.OVERVIEW"),
@@ -141,6 +154,7 @@ final class RecentsWindows {
     }
 
     private void hideLiveWindows() {
+        windows.setPreviewsSuppressed(true);
         try {
             Field tasks = taskOrganizer.getClass().getDeclaredField("mTasks");
             tasks.setAccessible(true);
@@ -164,7 +178,9 @@ final class RecentsWindows {
     }
 
     private void restore(Class<?> transaction, Method pin, Field token, Method freeform) {
+        windows.setPreviewsSuppressed(false);
         try (android.view.SurfaceControl.Transaction tx = new android.view.SurfaceControl.Transaction()) {
+            windows.addMinimizedTransforms(tx);
             for (android.view.SurfaceControl surface : hidden) if (surface.isValid()) tx.setAlpha(surface, 1f);
             tx.apply();
         }
@@ -186,6 +202,7 @@ final class RecentsWindows {
             organizer.getMethod("applyTransaction", transaction)
                     .invoke(organizer.getConstructor().newInstance(), tx);
             suspended.clear();
+            new Handler(Looper.myLooper()).post(windows::reapplyMinimizedTransforms);
         } catch (ReflectiveOperationException | RuntimeException e) {
             Log.w("OpenFreeform", "Cannot restore Recents task stacking", e);
         }

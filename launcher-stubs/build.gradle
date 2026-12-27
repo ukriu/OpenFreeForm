@@ -1,0 +1,13 @@
+// Compile-time signatures for Launcher3. The installed launcher supplies these classes.
+plugins {
+    id 'com.android.library' version '8.10.1'
+}
+android {
+    namespace 'com.ukriu.openfreeform.launcherstubs'
+    compileSdk 36
+    defaultConfig { minSdk 30 }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
