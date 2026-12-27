@@ -1,4 +1,4 @@
-package dev.ukriu.openfreeform;
+package com.ukriu.openfreeform;
 
 import android.app.ActivityOptions;
 import android.content.ComponentName;

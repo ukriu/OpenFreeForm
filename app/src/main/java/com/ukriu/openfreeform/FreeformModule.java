@@ -1,4 +1,4 @@
-package dev.ukriu.openfreeform;
+package com.ukriu.openfreeform;
 
 import android.content.pm.PackageManager;
 import android.util.Log;
@@ -68,7 +68,7 @@ public final class FreeformModule extends XposedModule {
                 Object root = chain.proceed();
                 try {
                     if (root != null && chain.getArg(1) != null
-                            && "dev.ukriu.openfreeform".equals(caller.get(chain.getArg(0)))
+                            && "com.ukriu.openfreeform".equals(caller.get(chain.getArg(0)))
                             && Integer.valueOf(FREEFORM).equals(mode.invoke(root))) {
                         pin.invoke(root, true);
                         Log.i(TAG, "Freeform task set always on top");

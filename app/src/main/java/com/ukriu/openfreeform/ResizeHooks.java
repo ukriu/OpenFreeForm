@@ -1,4 +1,4 @@
-package dev.ukriu.openfreeform;
+package com.ukriu.openfreeform;
 
 import android.app.TaskInfo;
 import android.content.res.Configuration;

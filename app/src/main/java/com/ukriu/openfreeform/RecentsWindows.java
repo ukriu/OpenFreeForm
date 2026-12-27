@@ -1,4 +1,4 @@
-package dev.ukriu.openfreeform;
+package com.ukriu.openfreeform;
 
 import android.app.TaskInfo;
 import android.os.Handler;
@@ -67,7 +67,7 @@ final class RecentsWindows {
                                     else if (!animationRunning) restore(transaction, pin, handle, mode);
                                 });
                             }
-                        }, new android.content.IntentFilter("dev.ukriu.openfreeform.OVERVIEW"),
+                        }, new android.content.IntentFilter("com.ukriu.openfreeform.OVERVIEW"),
                                 "android.permission.MANAGE_ACTIVITY_TASKS", shell, android.content.Context.RECEIVER_EXPORTED);
                     } catch (ReflectiveOperationException | RuntimeException e) {
                         Log.w("OpenFreeform", "Cannot register Overview visibility receiver", e);

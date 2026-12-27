@@ -1,4 +1,4 @@
-package dev.ukriu.openfreeform;
+package com.ukriu.openfreeform;
 
 import android.content.Intent;
 import android.util.Log;
@@ -82,7 +82,7 @@ final class OverviewWindows {
     }
 
     private void send(android.content.Context context, boolean visible) {
-        context.sendBroadcast(new Intent("dev.ukriu.openfreeform.OVERVIEW")
+        context.sendBroadcast(new Intent("com.ukriu.openfreeform.OVERVIEW")
                 .setPackage("com.android.systemui").putExtra("visible", visible));
     }
 }

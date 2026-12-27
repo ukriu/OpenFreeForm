@@ -1,4 +1,4 @@
-package dev.ukriu.openfreeform;
+package com.ukriu.openfreeform;
 
 import android.animation.ValueAnimator;
 import android.view.animation.PathInterpolator;
@@ -44,7 +44,7 @@ final class WindowControls {
         return event.getRawX() >= area.right - zone ? 1 : 0;
     }
 
-    private void hint(Context context, int side) {
+    private void hint(Context context, int side, Rect bounds) {
         if (side == hintSide) return;
         if (hint != null) {
             hint.getContext().getSystemService(WindowManager.class).removeViewImmediate(hint);
@@ -55,10 +55,22 @@ final class WindowControls {
         View marker = new View(context);
         GradientDrawable shape = new GradientDrawable();
         shape.setCornerRadius(dp(context, 6));
-        shape.setColor(0xcc49374e);
-        shape.setStroke(dp(context, 2), 0xffd8bfd8);
+        boolean dark = (context.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        int fill = context.getColor(dark ? android.R.color.system_accent1_800
+                : android.R.color.system_accent1_100);
+        int outline = context.getColor(dark ? android.R.color.system_accent1_200
+                : android.R.color.system_accent1_600);
+        shape.setColor((fill & 0x00ffffff) | 0xe6000000);
+        shape.setStroke(dp(context, 2), outline);
         marker.setBackground(shape);
-        WindowManager.LayoutParams layout = new WindowManager.LayoutParams(dp(context, 44), dp(context, 20),
+        Rect area = screen(context);
+        float maxWidth = Math.min(dp(context, 128), area.width() * .30f);
+        float maxHeight = Math.min(dp(context, 128), area.height() * .20f);
+        float scale = Math.min(maxWidth / bounds.width(), maxHeight / bounds.height());
+        int width = Math.max(1, Math.round(bounds.width() * scale));
+        int height = Math.max(1, Math.round(bounds.height() * scale));
+        WindowManager.LayoutParams layout = new WindowManager.LayoutParams(width, height,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT);
@@ -122,19 +134,25 @@ final class WindowControls {
                             try {
                                 Context ctx = ((View) chain.getArg(0)).getContext();
                                 int side = corner(ctx, event);
+                                Rect bounds = null;
                                 if (side != 0 && Boolean.TRUE.equals(field(target, "mIsDragging"))) {
                                     Object controls = field(target, "mWindowDecorationActions");
                                     RunningTaskInfo task = (RunningTaskInfo) call(decoration(controls,
                                             (int) field(target, "mTaskId")), "getTaskInfo");
                                     if (!eligible(task)) side = 0;
+                                    else {
+                                        Object config = TaskInfo.class.getField("configuration").get(task);
+                                        bounds = new Rect((Rect) call(field(config, "windowConfiguration"), "getBounds"));
+                                        if (bounds.isEmpty()) side = 0;
+                                    }
                                 } else side = 0;
-                                hint(ctx, side);
+                                hint(ctx, side, bounds);
                             } catch (ReflectiveOperationException | RuntimeException e) {
                                 Log.w(TAG, "Corner marker unavailable", e);
                             }
                             return result;
                         }
-                        if (action != MotionEvent.ACTION_MOVE && hint != null) hint(hint.getContext(), 0);
+                        if (action != MotionEvent.ACTION_MOVE && hint != null) hint(hint.getContext(), 0, null);
                         if (action == MotionEvent.ACTION_DOWN) {
                             recycle(starts.put(target, MotionEvent.obtain(event)));
                         } else if (action == MotionEvent.ACTION_CANCEL) {

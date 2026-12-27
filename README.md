@@ -67,3 +67,10 @@ The caption uses a separate density based on display height, ranging from 60% to
 ## Recents gestures
 
 SystemUI temporarily suspends freeform task stacking in the Recents start transaction. Launcher3 supplies task thumbnails before the floating surfaces are hidden, then signals when Overview closes. The module restores the surfaces and task stacking after the transition completes. This handles both the gesture animation and Launcher3's direct Overview path from Home.
+
+
+## Version 1.0.0
+
+The Android package is `com.ukriu.openfreeform`. Enable this module in LSPosed with System Framework, System UI and Launcher3 scope, then reboot when migrating from the earlier package.
+
+The minimize target preserves the dragged window's aspect ratio and fits inside a 128 dp box, with smaller limits on compact displays. Its fill and outline follow Android's wallpaper palette. Starting-size presets appear at the bottom of the picker under Initial Window Size.

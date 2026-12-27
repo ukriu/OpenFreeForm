@@ -6,7 +6,7 @@
     <string name="loading">Loading apps…</string>
     <string name="empty">No matching apps</string>
     <string name="failed">Could not open %1$s. Check that the app is enabled.</string>
-    <string name="size">Starting window size</string>
+    <string name="size">Initial Window Size</string>
     <string name="compact">Compact</string>
     <string name="medium">Medium</string>
     <string name="large">Large</string>

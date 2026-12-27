@@ -1,4 +1,4 @@
-package dev.ukriu.openfreeform;
+package com.ukriu.openfreeform;
 
 import android.app.TaskInfo;
 import android.content.Context;
@@ -19,7 +19,7 @@ import io.github.libxposed.api.error.HookFailedError;
 
 final class RecentsShortcut {
     private static final String TAG = "OpenFreeform";
-    private static final String PKG = "dev.ukriu.openfreeform";
+    private static final String PKG = "com.ukriu.openfreeform";
     private static final String QS = "com.android.quickstep.";
 
     static void install(FreeformModule module, ClassLoader loader) {
