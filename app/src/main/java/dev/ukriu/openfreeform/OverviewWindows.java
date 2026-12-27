@@ -18,14 +18,27 @@ final class OverviewWindows {
     void install(FreeformModule module, ClassLoader loader) {
         if (android.os.Build.VERSION.SDK_INT < 32) return;
         try {
+            Class<?> launcher = loader.loadClass("com.android.launcher3.Launcher");
+            Class<?> state = loader.loadClass("com.android.launcher3.LauncherState");
+            Object overviewState = state.getField("OVERVIEW").get(null);
+            module.hook(launcher.getDeclaredMethod("onStateSetStart", state)).intercept(chain -> {
+                if (chain.getArg(0) == overviewState) {
+                    Object panel = launcher.getMethod("getOverviewPanel").invoke(chain.getThisObject());
+                    capture(panel, loader);
+                    update(true);
+                }
+                return chain.proceed();
+            });
             Class<?> recents = loader.loadClass("com.android.quickstep.views.RecentsView");
             Field overview = recents.getDeclaredField("mOverviewStateEnabled");
             overview.setAccessible(true);
             module.hook(recents.getDeclaredMethod("setOverviewStateEnabled", boolean.class))
                     .intercept(chain -> {
-                        Object result = chain.proceed();
                         View view = (View) chain.getThisObject();
-                        update((boolean) chain.getArg(0) && view.getWindowVisibility() == View.VISIBLE);
+                        boolean entering = (boolean) chain.getArg(0);
+                        if (entering && view.getWindowVisibility() == View.VISIBLE) update(true);
+                        Object result = chain.proceed();
+                        if (!entering) view.post(() -> update(false));
                         return result;
                     });
             module.hook(recents.getDeclaredMethod("onWindowVisibilityChanged", int.class))
@@ -40,6 +53,37 @@ final class OverviewWindows {
             });
         } catch (ReflectiveOperationException | RuntimeException | LinkageError | HookFailedError e) {
             Log.w(TAG, "Overview integration unavailable", e);
+        }
+    }
+
+    private void capture(Object panel, ClassLoader loader) {
+        if (android.os.Build.VERSION.SDK_INT < 32) return;
+        try {
+            Class<?> manager = Class.forName("android.app.ActivityTaskManager");
+            List<?> tasks = (List<?>) manager.getMethod("getTasks", int.class)
+                    .invoke(manager.getMethod("getInstance").invoke(null), 100);
+            Class<?> wrapper = loader.loadClass("com.android.systemui.shared.system.ActivityManagerWrapper");
+            Object instance = wrapper.getMethod("getInstance").invoke(null);
+            Method take = wrapper.getMethod("takeTaskThumbnail", int.class);
+            java.util.HashMap<Integer,Object> snapshots = new java.util.HashMap<>();
+            for (Object value : tasks) {
+                TaskInfo task = (TaskInfo) value;
+                if (task.isVisible() && (boolean) TaskInfo.class.getMethod("isFreeform").invoke(task)) {
+                    Object thumbnail = take.invoke(instance, task.taskId);
+                    if (thumbnail != null) snapshots.put(task.taskId, thumbnail);
+                }
+            }
+            if (!snapshots.isEmpty()) {
+                Method screenshot = loader.loadClass("com.android.quickstep.views.RecentsView")
+                        .getMethod("switchToScreenshot", java.util.HashMap.class, Runnable.class);
+                screenshot.invoke(panel, snapshots, (Runnable) () -> {});
+                ((View) panel).post(() -> {
+                    try { screenshot.invoke(panel, snapshots, (Runnable) () -> {}); }
+                    catch (ReflectiveOperationException e) { Log.w(TAG, "Cannot refresh Overview", e); }
+                });
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.w(TAG, "Cannot capture floating task for Overview", e);
         }
     }
 
